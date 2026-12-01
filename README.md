@@ -58,6 +58,32 @@ in
 - **tzdata:** the release turns tzdata's autoupdate off unless the project's config sets it, because the Nix store is read-only; time zone data then comes with tzdata updates.
 - **Release name:** umbrellas pass `release`.
 
+## CI
+
+`modules/ci.nix` adds scripts to the `ci` profile, so their tools stay out of the dev shell:
+
+```nix
+imports = [ "${inputs.devenv-elixir}/modules/ci.nix" ];
+elixir.ci.dependencyTrack.project = "my-app";
+```
+
+| Script | Does | stdout |
+|---|---|---|
+| `build-output <name>` | builds `outputs.<name>` | store path |
+| `build-sbom` | writes `sbom.cdx.json` | component count |
+| `export-deps <dir>` | exports the `outputs.deps` closure | |
+| `push-image <image:tag>` | skopeo push; env `REGISTRY_TOKEN` | pushed image |
+| `scan-deps` | osv-scanner on `mix.lock`, writes `osv.json`, report only | vulnerability count |
+| `upload-sbom <version>` | posts the SBOM to Dependency-Track; env `DTRACK_API_KEY`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | HTTP status |
+
+Run them as `devenv --profile ci shell -- <script>`. They know nothing about the CI system: values come in as arguments, secrets as env vars, and the one result line on stdout is for a summary.
+
+GitHub Actions in `.github/actions`, used as `weareyipyip/devenv-elixir/.github/actions/<name>@<commit>`:
+
+- `setup-devenv`: Determinate Nix and the devenv from the project's `devenv.lock`.
+- `restore-deps`: imports the compiled Hex deps that `save-deps` saved, keyed on the `outputs.deps` derivation. Outputs `cache-hit` and `key`.
+- `save-deps` with `key`: exports and saves them; needs the ci module. Save from the default branch only, so every branch can restore it.
+
 ## Test
 
 ```sh

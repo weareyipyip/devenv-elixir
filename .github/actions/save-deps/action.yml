@@ -1,0 +1,16 @@
+name: Save compiled Hex deps
+description: Export outputs.deps for restore-deps; needs the ci module
+inputs:
+  key:
+    description: the key output of restore-deps
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Export deps
+      shell: bash
+      run: devenv --profile ci shell -- export-deps ~/devenv-deps
+    - uses: actions/cache/save@v5
+      with:
+        path: ~/devenv-deps
+        key: ${{ inputs.key }}
