@@ -1,0 +1,29 @@
+name: Restore compiled Hex deps
+description: Import the outputs.deps store path that save-deps saved, if one matches
+outputs:
+  cache-hit:
+    value: ${{ steps.cache.outputs.cache-hit }}
+  key:
+    value: ${{ steps.cache.outputs.cache-primary-key }}
+runs:
+  using: composite
+  steps:
+    # keyed on the derivation, so the key changes exactly when the deps would rebuild
+    - id: key
+      shell: bash
+      run: |
+        drv=$(devenv eval outputs.deps.drvPath | jq -er '."outputs.deps.drvPath"')
+        echo "key=deps-$(basename "$drv" .drv)" >> "$GITHUB_OUTPUT"
+    # only the compiled Hex deps are worth caching: the rest comes from cache.nixos.org in seconds.
+    # Exported as a single store path; its references (Erlang, Hex) are fetched before the import.
+    - id: cache
+      uses: actions/cache/restore@v5
+      with:
+        path: ~/devenv-deps
+        key: ${{ steps.key.outputs.key }}
+    - name: Import cached deps
+      if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: |
+        xargs nix-store -r < ~/devenv-deps/refs > /dev/null
+        nix-store --import < ~/devenv-deps/closure
