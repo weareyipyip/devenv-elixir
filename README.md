@@ -90,6 +90,27 @@ elixir.ci.dependencyTrack.headers = {
 
 Run them as `devenv --profile ci shell -- <script>`. They know nothing about the CI system: values come in as arguments, secrets as env vars, and the one result line on stdout is for a summary.
 
+### Reusable workflow
+
+`.github/workflows/ci.yml` runs the generic jobs, so a project's CI only adds what is its own. It needs the ci module and `outputs.deps`:
+
+```yaml
+jobs:
+  ci:
+    uses: weareyipyip/devenv-elixir/.github/workflows/ci.yml@<commit>
+    secrets: inherit
+    permissions:
+      contents: read
+      id-token: write # only for the gcp inputs
+    with:
+      smoke-test: true
+```
+
+- **Tests** (`test`, default on): `devenv test`, with `deps` and `_build` cached.
+- **Image and SBOM** (`image`, default on): checks out `ref` (default: the triggering commit), restores and on the default branch saves the compiled deps, runs `build-sbom`, then optionally `smoke-test` (the project's own script in the ci profile), `push-image` and `scan-deps` (default on). It uploads `sbom.cdx.json` and `osv.json` as the `sbom` artifact.
+- **Push:** `push-image` is an `<image:tag>`, in which `$SHORT_SHA` is the commit's first 8 characters; the output `image` is what was pushed. With `gcp-workload-identity-provider` and `gcp-service-account` it pushes with a Google access token, otherwise with the secrets `REGISTRY_TOKEN` and `REGISTRY_USER`.
+- **SBOM upload:** on branch and tag runs, not pull requests, when `dependencyTrack.project` is set and the `DTRACK_API_KEY` secret exists. The env vars in `dependencyTrack.headers` come from secrets of the same name.
+
 GitHub Actions in `.github/actions`, used as `weareyipyip/devenv-elixir/.github/actions/<name>@<commit>`:
 
 - `setup-devenv`: Determinate Nix and the devenv from the project's `devenv.lock`.

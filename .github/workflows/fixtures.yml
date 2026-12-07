@@ -23,3 +23,11 @@ jobs:
           devenv build outputs.root-deploy outputs.umbrella-subdir outputs.prod-runtime outputs.git-deps
           outputs.mix-assets outputs.mix-assets-tw3 outputs.npm-assets outputs.precompiled-nifs
           outputs.appsignal outputs.tzdata outputs.image outputs.sbom
+
+  # the reusable workflow on the prod-runtime fixture: there is no root mix.lock to test or scan
+  workflow:
+    name: Reusable workflow
+    uses: ./.github/workflows/ci.yml
+    with:
+      test: false
+      scan-deps: false
