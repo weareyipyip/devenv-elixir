@@ -1,0 +1,55 @@
+# Reusable release build, for a workflow on `release: [prereleased, released]`. Policy lives here:
+# - the version is the tag without a leading v and without a pre-release suffix,
+#   so v1.2.3-rc.1 builds 1.2.3 and the release can reuse that image
+# - a pre-release builds the image with that version, pushes <image>:<commit sha>,
+#   and uploads the SBOM to Dependency-Track under the tag name
+# - a release builds nothing: the caller deploys the image the pre-release pushed
+# The caller grants id-token write for the gcp inputs and passes `secrets: inherit`;
+# its deploy job `needs` this one.
+name: Elixir release
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: the image repository, without a tag
+        type: string
+        required: true
+      gcp-workload-identity-provider:
+        description: with gcp-service-account, push with a Google access token. Otherwise secrets REGISTRY_TOKEN and REGISTRY_USER
+        type: string
+        default: ""
+      gcp-service-account:
+        type: string
+        default: ""
+    outputs:
+      version:
+        description: the version the release builds, e.g. 1.2.3
+        value: ${{ jobs.version.outputs.version }}
+      image:
+        description: <image>:<commit sha>, which the pre-release pushed
+        value: ${{ format('{0}:{1}', inputs.image, github.sha) }}
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "version=${version%%-*}" | tee -a "$GITHUB_OUTPUT"
+
+  image:
+    needs: version
+    if: github.event.action == 'prereleased'
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+    with:
+      version: ${{ needs.version.outputs.version }}
+      scan-deps: false
+      push-image: ${{ inputs.image }}:${{ github.sha }}
+      sbom-version: ${{ github.ref_name }}
+      gcp-workload-identity-provider: ${{ inputs.gcp-workload-identity-provider }}
+      gcp-service-account: ${{ inputs.gcp-service-account }}
