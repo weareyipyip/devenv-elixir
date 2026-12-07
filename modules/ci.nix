@@ -10,13 +10,21 @@ in
   options.elixir.ci.dependencyTrack = {
     url = lib.mkOption {
       type = lib.types.str;
-      default = "https://dtrack.yipyip.nl";
-      description = "Dependency-Track base URL.";
+      example = "https://dtrack.example.com";
+      description = "Dependency-Track base URL; required with project.";
     };
     project = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
       description = "Dependency-Track project name; without it there is no upload-sbom.";
+    };
+    headers = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      example = {
+        "CF-Access-Client-Id" = "CF_ACCESS_CLIENT_ID";
+      };
+      description = "Extra request headers for upload-sbom: header name to the env var that holds its value, so secrets stay out of the Nix store.";
     };
   };
 
@@ -59,11 +67,12 @@ in
         nix-store --export "$deps" > "$dir/closure"
       '';
 
-      # usage: push-image <image:tag>, with REGISTRY_TOKEN set to a Google access token
+      # usage: push-image <image:tag>, with REGISTRY_TOKEN set; REGISTRY_USER defaults to
+      # oauth2accesstoken, the user for a Google access token
       scripts.push-image.exec = ''
         set -euo pipefail
         image=$(build-output image)
-        skopeo copy --dest-creds "oauth2accesstoken:$REGISTRY_TOKEN" "docker-archive:$image" "docker://$1" >&2
+        skopeo copy --dest-creds "''${REGISTRY_USER:-oauth2accesstoken}:$REGISTRY_TOKEN" "docker-archive:$image" "docker://$1" >&2
         echo "pushed $1"
       '';
 
@@ -74,16 +83,18 @@ in
         jq -r '[.results[].packages[]] as $p | "osv-scanner: \([$p[].vulnerabilities[]] | length) vulnerabilities in \($p | length) packages"' osv.json
       '';
 
-      # usage: upload-sbom <project version>, with DTRACK_API_KEY, CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET set
+      # usage: upload-sbom <project version>, with DTRACK_API_KEY and the env vars named in headers set
       scripts.upload-sbom = lib.mkIf (cfg.dependencyTrack.project != null) {
         exec = ''
           set -euo pipefail
           sbom=$(build-output sbom)
-          # curl --fail does not treat the Cloudflare Access redirect as an error
+          headers=(-H "X-Api-Key: $DTRACK_API_KEY")
+          ${lib.concatMapAttrsStringSep "\n" (
+            name: var: ''headers+=(-H ${lib.escapeShellArg "${name}: "}"''${${var}:?}")''
+          ) cfg.dependencyTrack.headers}
+          # curl --fail does not treat a redirect, such as an auth proxy's login page, as an error
           status=$(curl -sS -o response.json -w '%{http_code}' -X POST ${lib.escapeShellArg cfg.dependencyTrack.url}/api/v1/bom \
-            -H "X-Api-Key: $DTRACK_API_KEY" \
-            -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
-            -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+            "''${headers[@]}" \
             -F autoCreate=true \
             -F projectName=${lib.escapeShellArg cfg.dependencyTrack.project} \
             -F "projectVersion=$1" \

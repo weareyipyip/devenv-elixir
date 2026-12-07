@@ -64,7 +64,19 @@ in
 
 ```nix
 imports = [ "${inputs.devenv-elixir}/modules/ci.nix" ];
-elixir.ci.dependencyTrack.project = "my-app";
+elixir.ci.dependencyTrack = {
+  url = "https://dtrack.example.com";
+  project = "my-app";
+};
+```
+
+Without `dependencyTrack.project` there is no `upload-sbom`; with it, `url` is required. Extra request headers, such as those for an auth proxy, map a header name to the env var that holds its value, so the secret stays out of the Nix store; the script fails if that var is unset:
+
+```nix
+elixir.ci.dependencyTrack.headers = {
+  "CF-Access-Client-Id" = "CF_ACCESS_CLIENT_ID";
+  "CF-Access-Client-Secret" = "CF_ACCESS_CLIENT_SECRET";
+};
 ```
 
 | Script | Does | stdout |
@@ -72,9 +84,9 @@ elixir.ci.dependencyTrack.project = "my-app";
 | `build-output <name>` | builds `outputs.<name>` | store path |
 | `build-sbom` | writes `sbom.cdx.json` | component count |
 | `export-deps <dir>` | exports the `outputs.deps` closure | |
-| `push-image <image:tag>` | skopeo push; env `REGISTRY_TOKEN` | pushed image |
+| `push-image <image:tag>` | skopeo push; env `REGISTRY_TOKEN`, optional `REGISTRY_USER` (default `oauth2accesstoken`, for a Google access token) | pushed image |
 | `scan-deps` | osv-scanner on `mix.lock`, writes `osv.json`, report only | vulnerability count |
-| `upload-sbom <version>` | posts the SBOM to Dependency-Track; env `DTRACK_API_KEY`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | HTTP status |
+| `upload-sbom <version>` | posts the SBOM to Dependency-Track; env `DTRACK_API_KEY` and the vars named in `headers` | HTTP status |
 
 Run them as `devenv --profile ci shell -- <script>`. They know nothing about the CI system: values come in as arguments, secrets as env vars, and the one result line on stdout is for a summary.
 
