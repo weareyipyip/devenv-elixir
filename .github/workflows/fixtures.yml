@@ -18,7 +18,10 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
-      - uses: ./.github/actions/setup-devenv
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.2
+      # devenv from the locked nixpkgs, matching require_version in devenv.yaml
+      - name: Install devenv
+        run: nix profile add "github:cachix/devenv-nixpkgs/$(jq -r .nodes.nixpkgs.locked.rev devenv.lock)#devenv"
       - run: >
           devenv build outputs.root-deploy outputs.umbrella-subdir outputs.prod-runtime outputs.git-deps
           outputs.mix-assets outputs.mix-assets-tw3 outputs.npm-assets outputs.precompiled-nifs

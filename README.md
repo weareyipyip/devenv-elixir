@@ -107,15 +107,11 @@ jobs:
 ```
 
 - **Tests** (`test`, default on): `devenv test`, with `deps` and `_build` cached.
-- **Image and SBOM** (`image`, default on): checks out `ref` (default: the triggering commit), restores and on the default branch saves the compiled deps, runs `build-sbom`, then optionally `smoke-test` (the project's own script in the ci profile), `push-image` and `scan-deps` (default on). It uploads `sbom.cdx.json` and `osv.json` as the `sbom` artifact.
+- **Image and SBOM** (`image`, default on): checks out `ref` (default: the triggering commit), writes `version` to `VERSION` if given, restores and on the default branch saves the compiled deps, runs `build-sbom`, then optionally `smoke-test` (the project's own script in the ci profile), `push-image` and `scan-deps` (default on). It uploads `sbom.cdx.json` and `osv.json` as the `sbom` artifact.
 - **Push:** `push-image` is an `<image:tag>`, in which `$SHORT_SHA` is the commit's first 8 characters; the output `image` is what was pushed. With `gcp-workload-identity-provider` and `gcp-service-account` it pushes with a Google access token, otherwise with the secrets `REGISTRY_TOKEN` and `REGISTRY_USER`.
 - **SBOM upload:** on branch and tag runs, not pull requests, when `dependencyTrack.project` is set and the `DTRACK_API_KEY` secret exists. The env vars in `dependencyTrack.headers` come from secrets of the same name.
 
-GitHub Actions in `.github/actions`, used as `weareyipyip/devenv-elixir/.github/actions/<name>@<commit>`:
-
-- `setup-devenv`: Determinate Nix and the devenv from the project's `devenv.lock`.
-- `restore-deps`: imports the compiled Hex deps that `save-deps` saved, keyed on the `outputs.deps` derivation. Outputs `cache-hit` and `key`.
-- `save-deps` with `key`: exports and saves them; needs the ci module. Save from the default branch only, so every branch can restore it.
+A release build calls it too, with `test: false`, `scan-deps: false`, the release `version` and `push-image`; its deploy job then `needs` it. On a release event the SBOM goes to Dependency-Track under the tag name.
 
 ## Test
 
