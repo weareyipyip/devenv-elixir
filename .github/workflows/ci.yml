@@ -1,40 +1,24 @@
-# Reusable CI for a project that uses the ci module: tests, and the image with its SBOM.
-# The caller keeps the triggers, concurrency and permissions, and passes its secrets with
-# `secrets: inherit`.
+# Reusable CI for pull requests and the default branch of a project that uses the ci module.
+# The caller keeps the triggers and concurrency, grants id-token write for the gcp inputs,
+# and passes its secrets with `secrets: inherit`. Policy lives here:
+# - tests on every run except a labeled one, which only builds a preview image
+# - the image from the PR head, so a preview tag names the commit the PR shows
+# - a pull request with the `preview` label pushes <image>:pr-<number>-<8 character sha>
+# - the SBOM goes to Dependency-Track from branch runs, under the branch name
 name: Elixir CI
 on:
   workflow_call:
     inputs:
-      test:
-        description: run `devenv test`, with deps and _build cached
-        type: boolean
-        default: true
       image:
-        description: build the image and SBOM
-        type: boolean
-        default: true
-      ref:
-        description: the commit the image job checks out; empty is the triggering commit
+        description: the image repository previews are pushed to, without a tag
         type: string
         default: ""
-      version:
-        description: written to VERSION before the image job builds; empty keeps the checked-out file
-        type: string
-        default: ""
-      smoke-test:
-        description: run the project's smoke-test script from the ci profile after the build
+      preview:
+        description: push a preview image for pull requests with the `preview` label; needs image
         type: boolean
         default: false
-      scan-deps:
-        description: run osv-scanner on mix.lock
-        type: boolean
-        default: true
-      push-image:
-        description: push the image to this <image:tag>, where $SHORT_SHA is the first 8 characters of the commit; empty does not push
-        type: string
-        default: ""
       gcp-workload-identity-provider:
-        description: with gcp-service-account, push with a Google access token; the caller grants id-token write. Otherwise secrets REGISTRY_TOKEN and REGISTRY_USER
+        description: with gcp-service-account, push with a Google access token. Otherwise secrets REGISTRY_TOKEN and REGISTRY_USER
         type: string
         default: ""
       gcp-service-account:
@@ -42,13 +26,13 @@ on:
         default: ""
     outputs:
       image:
-        description: the image reference push-image pushed, empty if none
+        description: the preview image that was pushed, empty if none
         value: ${{ jobs.image.outputs.image }}
 
 jobs:
   test:
     name: Tests
-    if: inputs.test
+    if: github.event.action != 'labeled'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -74,99 +58,12 @@ jobs:
           key: mix-test-${{ hashFiles('mix.lock', 'devenv.lock') }}
 
   image:
-    name: Image and SBOM
-    if: inputs.image
-    runs-on: ubuntu-latest
-    outputs:
-      image: ${{ steps.push.outputs.image }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.ref }}
-      # before anything evaluates, as the derivations read it
-      - name: Set version
-        if: inputs.version != ''
-        env:
-          VERSION: ${{ inputs.version }}
-        run: echo "$VERSION" > VERSION
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.2
-      - name: Install devenv
-        run: nix profile add "github:cachix/devenv-nixpkgs/$(jq -r .nodes.nixpkgs.locked.rev devenv.lock)#devenv"
-      # keyed on the derivation, so the key changes exactly when the deps would rebuild
-      - id: deps-key
-        run: |
-          drv=$(devenv eval outputs.deps.drvPath | jq -er '."outputs.deps.drvPath"')
-          echo "key=deps-$(basename "$drv" .drv)" >> "$GITHUB_OUTPUT"
-      - id: deps
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/devenv-deps
-          key: ${{ steps.deps-key.outputs.key }}
-      - name: Import cached deps
-        if: steps.deps.outputs.cache-hit == 'true'
-        run: |
-          xargs nix-store -r < ~/devenv-deps/refs > /dev/null
-          nix-store --import < ~/devenv-deps/closure
-      - name: Build image and SBOM
-        run: devenv --profile ci shell -- build-sbom >> "$GITHUB_STEP_SUMMARY"
-      - name: Export deps
-        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.deps.outputs.cache-hit != 'true'
-        run: devenv --profile ci shell -- export-deps ~/devenv-deps
-      - uses: actions/cache/save@v5
-        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.deps.outputs.cache-hit != 'true'
-        with:
-          path: ~/devenv-deps
-          key: ${{ steps.deps-key.outputs.key }}
-      - name: Smoke test
-        if: inputs.smoke-test
-        run: devenv --profile ci shell -- smoke-test
-      - id: auth
-        if: inputs.push-image != '' && inputs.gcp-workload-identity-provider != ''
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ inputs.gcp-workload-identity-provider }}
-          service_account: ${{ inputs.gcp-service-account }}
-          token_format: access_token
-      - id: push
-        name: Push image
-        if: inputs.push-image != ''
-        env:
-          IMAGE: ${{ inputs.push-image }}
-          REGISTRY_TOKEN: ${{ steps.auth.outputs.access_token || secrets.REGISTRY_TOKEN }}
-          REGISTRY_USER: ${{ steps.auth.outputs.access_token && 'oauth2accesstoken' || secrets.REGISTRY_USER }}
-        run: |
-          SHORT_SHA=$(git rev-parse --short=8 HEAD)
-          export SHORT_SHA
-          # shellcheck disable=SC2016 # envsubst gets the variable name, unexpanded
-          image=$(envsubst '$SHORT_SHA' <<< "$IMAGE")
-          devenv --profile ci shell -- push-image "$image"
-          echo "image=$image" >> "$GITHUB_OUTPUT"
-      - name: Scan mix.lock
-        if: inputs.scan-deps
-        run: devenv --profile ci shell -- scan-deps >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: sbom
-          path: |
-            sbom.cdx.json
-            osv.json
-          if-no-files-found: ignore
-          retention-days: 7
-      # branches and tags only: a pull request would add a project version per PR.
-      # Exports DTRACK_API_KEY and the env vars dependencyTrack.headers names from the secrets of the same name.
-      - name: Upload SBOM
-        if: github.event_name != 'pull_request'
-        env:
-          SECRETS: ${{ toJSON(secrets) }}
-        run: |
-          if devenv eval elixir.ci.dependencyTrack.project | jq -e '.[] == null' > /dev/null; then
-            echo "no dependencyTrack.project, skipped"; exit 0
-          fi
-          if [ -z "$(jq -r '.DTRACK_API_KEY // empty' <<< "$SECRETS")" ]; then
-            echo "no DTRACK_API_KEY secret, skipped"; exit 0
-          fi
-          headers=$(devenv eval elixir.ci.dependencyTrack.headers | jq -r '.[][]')
-          for var in DTRACK_API_KEY $headers; do
-            export "$var=$(jq -r --arg var "$var" '.[$var] // empty' <<< "$SECRETS")"
-          done
-          devenv --profile ci shell -- upload-sbom "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
+    if: github.event.action != 'labeled' || github.event.label.name == 'preview'
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      push-image: ${{ inputs.preview && inputs.image != '' && contains(github.event.pull_request.labels.*.name, 'preview') && format('{0}:pr-{1}-$SHORT_SHA', inputs.image, github.event.pull_request.number) || '' }}
+      sbom-version: ${{ github.event_name != 'pull_request' && github.ref_name || '' }}
+      gcp-workload-identity-provider: ${{ inputs.gcp-workload-identity-provider }}
+      gcp-service-account: ${{ inputs.gcp-service-account }}

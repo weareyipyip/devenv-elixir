@@ -27,10 +27,9 @@ jobs:
           outputs.mix-assets outputs.mix-assets-tw3 outputs.npm-assets outputs.precompiled-nifs
           outputs.appsignal outputs.tzdata outputs.image outputs.sbom
 
-  # the reusable workflow on the prod-runtime fixture: there is no root mix.lock to test or scan
-  workflow:
-    name: Reusable workflow
-    uses: ./.github/workflows/ci.yml
+  # the build that ci.yml and release.yml share, on the prod-runtime fixture: there is no root mix.lock to scan
+  build:
+    name: Build workflow
+    uses: ./.github/workflows/build.yml
     with:
-      test: false
       scan-deps: false
