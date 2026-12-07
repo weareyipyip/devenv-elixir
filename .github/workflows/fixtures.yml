@@ -19,7 +19,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: DeterminateSystems/determinate-nix-action@v3.24.2
-      # devenv from the locked nixpkgs, matching require_version in devenv.yaml
       - name: Install devenv
         run: nix profile add "github:cachix/devenv-nixpkgs/$(jq -r .nodes.nixpkgs.locked.rev devenv.lock)#devenv"
       - run: >

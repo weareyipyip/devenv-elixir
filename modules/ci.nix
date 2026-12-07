@@ -39,8 +39,7 @@ in
       ];
 
       # usage: build-output <name>; builds outputs.<name> and prints its store path.
-      # The scripts below get what they need through this, so nix tracks the order
-      # and a second call returns the store path without building it again.
+      # A second call returns the store path without building again.
       scripts.build-output.exec = ''
         set -euo pipefail
         devenv build "outputs.$1" | jq -er --arg key "outputs.$1" '.[$key]'
