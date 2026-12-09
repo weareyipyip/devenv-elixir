@@ -1,11 +1,14 @@
-# Reusable release build, for a workflow on `release: [prereleased, released]`. Policy lives here:
+# Reusable release build, for a workflow on `release: types: [published, released]`.
+# Policy lives here:
 # - the version is the tag without a leading v and without a pre-release suffix,
 #   so v1.2.3-rc.1 builds 1.2.3 and the release can reuse that image
-# - a pre-release builds the image with that version, pushes <image>:<commit sha>,
-#   and uploads the SBOM to Dependency-Track under the tag name
-# - a release builds nothing: the caller deploys the image the pre-release pushed
+# - a published pre-release (also one published from a draft, for which GitHub sends no
+#   `prereleased`) builds the image with that version, uploads the SBOM to Dependency-Track
+#   under the tag name and, as the last step, pushes <image>:<commit sha>
+# - a release builds nothing: it resolves that tag to a digest and fails when there is none,
+#   so the caller deploys <image>@<digest>, the exact image a passing pre-release pushed
 # The caller grants id-token write for the gcp inputs and passes `secrets: inherit`;
-# its deploy job `needs` this one.
+# its deploy job `needs` this one and runs when the output image is set.
 name: Elixir release
 on:
   workflow_call:
@@ -15,7 +18,7 @@ on:
         type: string
         required: true
       gcp-workload-identity-provider:
-        description: with gcp-service-account, push with a Google access token. Otherwise secrets REGISTRY_TOKEN and REGISTRY_USER
+        description: with gcp-service-account, use a Google access token. Otherwise secrets REGISTRY_TOKEN and REGISTRY_USER
         type: string
         default: ""
       gcp-service-account:
@@ -26,8 +29,12 @@ on:
         description: the version the release builds, e.g. 1.2.3
         value: ${{ jobs.version.outputs.version }}
       image:
-        description: <image>:<commit sha>, which the pre-release pushed
-        value: ${{ format('{0}:{1}', inputs.image, github.sha) }}
+        description: <image>@<digest> to deploy; empty on a pre-release
+        value: ${{ jobs.resolve.outputs.image }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   version:
@@ -38,13 +45,17 @@ jobs:
     steps:
       - id: version
         run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-.+)?$ ]]; then
+            echo "::error::tag $GITHUB_REF_NAME is not [v]MAJOR.MINOR.PATCH[-suffix]"
+            exit 1
+          fi
           version="${GITHUB_REF_NAME#v}"
           echo "version=${version%%-*}" | tee -a "$GITHUB_OUTPUT"
 
   image:
     needs: version
-    if: github.event.action == 'prereleased'
-    uses: ./.github/workflows/build.yml
+    if: github.event.action == 'published' && github.event.release.prerelease
+    uses: $/.github/workflows/build.yml
     secrets: inherit
     with:
       version: ${{ needs.version.outputs.version }}
@@ -53,3 +64,32 @@ jobs:
       sbom-version: ${{ github.ref_name }}
       gcp-workload-identity-provider: ${{ inputs.gcp-workload-identity-provider }}
       gcp-service-account: ${{ inputs.gcp-service-account }}
+
+  resolve:
+    name: Resolve image
+    needs: version
+    if: github.event.action == 'released'
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.resolve.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.2
+      - name: Install devenv
+        run: nix profile add "github:cachix/devenv-nixpkgs/$(jq -r .nodes.nixpkgs.locked.rev devenv.lock)#devenv"
+      - id: auth
+        if: inputs.gcp-workload-identity-provider != ''
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ inputs.gcp-workload-identity-provider }}
+          service_account: ${{ inputs.gcp-service-account }}
+          token_format: access_token
+      # fails when no pre-release of this commit passed: build.yml pushes as its last step
+      - id: resolve
+        env:
+          IMAGE: ${{ inputs.image }}:${{ github.sha }}
+          REGISTRY_TOKEN: ${{ steps.auth.outputs.access_token || secrets.REGISTRY_TOKEN }}
+          REGISTRY_USER: ${{ steps.auth.outputs.access_token && 'oauth2accesstoken' || secrets.REGISTRY_USER }}
+        run: |
+          image=$(devenv --profile ci shell -- resolve-image "$IMAGE")
+          echo "image=$image" | tee -a "$GITHUB_OUTPUT"

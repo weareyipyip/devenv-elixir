@@ -1,38 +1,21 @@
 # Reusable CI for pull requests and the default branch of a project that uses the ci module.
-# The caller keeps the triggers and concurrency, grants id-token write for the gcp inputs,
-# and passes its secrets with `secrets: inherit`. Policy lives here:
-# - tests on every run except a labeled one, which only builds a preview image
-# - the image from the PR head, so a preview tag names the commit the PR shows
-# - a pull request with the `preview` label pushes <image>:pr-<number>-<8 character sha>
-# - the SBOM goes to Dependency-Track from branch runs, under the branch name
+# The caller keeps the triggers and concurrency and passes its secrets with `secrets: inherit`.
+# Policy lives here:
+# - tests and the image build on every run; previews are preview.yml, a separate workflow,
+#   so a label event never produces a skipped "Tests" check that branch protection counts as passed
+# - the image from the PR head, the commit the PR shows
+# - the SBOM goes to Dependency-Track from pushes, under the branch name
 name: Elixir CI
 on:
   workflow_call:
-    inputs:
-      image:
-        description: the image repository previews are pushed to, without a tag
-        type: string
-        default: ""
-      preview:
-        description: push a preview image for pull requests with the `preview` label; needs image
-        type: boolean
-        default: false
-      gcp-workload-identity-provider:
-        description: with gcp-service-account, push with a Google access token. Otherwise secrets REGISTRY_TOKEN and REGISTRY_USER
-        type: string
-        default: ""
-      gcp-service-account:
-        type: string
-        default: ""
-    outputs:
-      image:
-        description: the preview image that was pushed, empty if none
-        value: ${{ jobs.image.outputs.image }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   test:
     name: Tests
-    if: github.event.action != 'labeled'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -58,12 +41,9 @@ jobs:
           key: mix-test-${{ hashFiles('mix.lock', 'devenv.lock') }}
 
   image:
-    if: github.event.action != 'labeled' || github.event.label.name == 'preview'
-    uses: ./.github/workflows/build.yml
+    # $/ is this repository at the running commit; ./ would be the caller's repository
+    uses: $/.github/workflows/build.yml
     secrets: inherit
     with:
       ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      push-image: ${{ inputs.preview && inputs.image != '' && contains(github.event.pull_request.labels.*.name, 'preview') && format('{0}:pr-{1}-$SHORT_SHA', inputs.image, github.event.pull_request.number) || '' }}
-      sbom-version: ${{ github.event_name != 'pull_request' && github.ref_name || '' }}
-      gcp-workload-identity-provider: ${{ inputs.gcp-workload-identity-provider }}
-      gcp-service-account: ${{ inputs.gcp-service-account }}
+      sbom-version: ${{ github.event_name == 'push' && github.ref_name || '' }}
