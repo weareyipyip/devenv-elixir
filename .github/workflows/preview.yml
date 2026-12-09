@@ -1,0 +1,36 @@
+# Reusable preview build for pull requests with the `preview` label, for a workflow on
+# `pull_request: types: [labeled, synchronize]`. A separate workflow from ci.yml, so its runs
+# never replace ci.yml's checks. Pushes <image>:pr-<number>-<8 character sha>.
+# The caller grants id-token write for the gcp inputs and passes `secrets: inherit`.
+name: Elixir preview
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: the image repository, without a tag
+        type: string
+        required: true
+      gcp-workload-identity-provider:
+        description: with gcp-service-account, push with a Google access token. Otherwise secrets REGISTRY_TOKEN and REGISTRY_USER
+        type: string
+        default: ""
+      gcp-service-account:
+        type: string
+        default: ""
+    outputs:
+      image:
+        description: the preview image that was pushed, empty if none
+        value: ${{ jobs.image.outputs.image }}
+
+jobs:
+  image:
+    if: contains(github.event.pull_request.labels.*.name, 'preview')
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}
+      # ci.yml scans the same commit
+      scan-deps: false
+      push-image: ${{ format('{0}:pr-{1}-$SHORT_SHA', inputs.image, github.event.pull_request.number) }}
+      gcp-workload-identity-provider: ${{ inputs.gcp-workload-identity-provider }}
+      gcp-service-account: ${{ inputs.gcp-service-account }}
