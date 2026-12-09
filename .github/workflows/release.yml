@@ -55,7 +55,7 @@ jobs:
   image:
     needs: version
     if: github.event.action == 'published' && github.event.release.prerelease
-    uses: $/.github/workflows/build.yml
+    uses: ./.github/workflows/build.yml
     secrets: inherit
     with:
       version: ${{ needs.version.outputs.version }}

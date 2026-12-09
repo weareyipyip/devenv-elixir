@@ -41,8 +41,7 @@ jobs:
           key: mix-test-${{ hashFiles('mix.lock', 'devenv.lock') }}
 
   image:
-    # $/ is this repository at the running commit; ./ would be the caller's repository
-    uses: $/.github/workflows/build.yml
+    uses: ./.github/workflows/build.yml
     secrets: inherit
     with:
       ref: ${{ github.event.pull_request.head.sha || github.sha }}

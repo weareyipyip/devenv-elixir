@@ -48,8 +48,8 @@ in
       '';
 
       # usage: export-deps <dir>; the compiled Hex deps with their whole closure, for a CI
-      # cache to import. Not only the deps path: some references (hex) are built locally
-      # and cache.nixos.org cannot substitute them.
+      # cache to import. The whole closure, so the import does not depend on cache.nixos.org
+      # having every reference, such as a locally built NIF or anything on macOS.
       scripts.export-deps.exec = ''
         set -euo pipefail
         dir=$1
