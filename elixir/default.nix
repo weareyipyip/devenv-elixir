@@ -1,6 +1,6 @@
 # Nix helpers for Elixir apps in devenv. Import with the OTP major and Elixir minor version:
 #
-#   elixir = import inputs.devenv-elixir { inherit pkgs lib; otp = "28"; elixir = "1.19"; };
+#   elixir = import "${inputs.devenv-kit}/elixir" { inherit pkgs lib; otp = "28"; elixir = "1.19"; };
 {
   pkgs,
   lib,
@@ -21,9 +21,9 @@ let
       versions = lib.filter (name: builtins.match "elixir_1_[0-9]+" name != null) (builtins.attrNames set);
     in
     assert lib.assertMsg (builtins.match "1\\.[0-9]+" elixir != null)
-      "devenv-elixir: elixir must be a minor version such as \"1.19\", not \"${elixir}\"";
+      "devenv-kit/elixir: elixir must be a minor version such as \"1.19\", not \"${elixir}\"";
     assert lib.assertMsg (set ? ${elixirAttribute})
-      "devenv-elixir: Elixir ${elixir} is not available for OTP ${otp} in this nixpkgs; available: ${
+      "devenv-kit/elixir: Elixir ${elixir} is not available for OTP ${otp} in this nixpkgs; available: ${
         lib.concatMapStringsSep ", " (lib.replaceStrings [ "elixir_" "_" ] [ "" "." ]) versions
       }";
     set.overrideScope (final: prev: { elixir = prev.${elixirAttribute}; });
@@ -31,7 +31,7 @@ let
   # the regular set builds epmd with systemd, which pulls systemd, curl and libssh2 into the release
   beam =
     assert lib.assertMsg (pkgs ? "beamMinimal${otp}Packages")
-      "devenv-elixir: OTP ${otp} is not in this nixpkgs; available: ${lib.concatStringsSep ", " supportedOtps}";
+      "devenv-kit/elixir: OTP ${otp} is not in this nixpkgs; available: ${lib.concatStringsSep ", " supportedOtps}";
     withElixir pkgs."beamMinimal${otp}Packages";
 
   # on macOS the regular set, whose wx makes :observer work
@@ -41,7 +41,7 @@ let
     in
     assert lib.assertMsg (
       candidate.erlang.version == beam.erlang.version && candidate.elixir.version == beam.elixir.version
-    ) "devenv-elixir: the shell and the release must use the same Erlang and Elixir versions";
+    ) "devenv-kit/elixir: the shell and the release must use the same Erlang and Elixir versions";
     candidate;
 
   existing = lib.filter builtins.pathExists;
@@ -107,7 +107,7 @@ let
         if release != null then
           release
         else if isUmbrella || appMatch == null then
-          throw "devenv-elixir: ${pname} is an umbrella, so mixRelease needs the release name"
+          throw "devenv-kit/elixir: ${pname} is an umbrella, so mixRelease needs the release name"
         else
           builtins.head appMatch;
 

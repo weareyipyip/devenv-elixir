@@ -1,8 +1,16 @@
-name: Fixtures
+name: Elixir fixtures
+# only for changes that can affect the Elixir helpers
 on:
   pull_request:
+    paths: &paths
+      - elixir/**
+      - devenv.nix
+      - devenv.yaml
+      - devenv.lock
+      - .github/workflows/elixir-*.yml
   push:
     branches: [main]
+    paths: *paths
   workflow_dispatch:
 
 permissions:
@@ -26,9 +34,9 @@ jobs:
           outputs.mix-assets outputs.mix-assets-tw3 outputs.npm-assets outputs.precompiled-nifs
           outputs.appsignal outputs.tzdata outputs.image outputs.sbom
 
-  # the build that ci.yml and release.yml share, on the prod-runtime fixture: there is no root mix.lock to scan
+  # the build that elixir-ci.yml and elixir-release.yml share, on the prod-runtime fixture: there is no root mix.lock to scan
   build:
     name: Build workflow
-    uses: ./.github/workflows/build.yml
+    uses: ./.github/workflows/elixir-build.yml
     with:
       scan-deps: false

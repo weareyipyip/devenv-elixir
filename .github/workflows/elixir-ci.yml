@@ -1,7 +1,7 @@
 # Reusable CI for pull requests and the default branch of a project that uses the ci module.
 # The caller keeps the triggers and concurrency and passes its secrets with `secrets: inherit`.
 # Policy lives here:
-# - tests and the image build on every run; previews are preview.yml, a separate workflow,
+# - tests and the image build on every run; previews are elixir-preview.yml, a separate workflow,
 #   so a label event never produces a skipped "Tests" check that branch protection counts as passed
 # - the image from the PR head, the commit the PR shows
 # - the SBOM goes to Dependency-Track from pushes, under the branch name
@@ -41,7 +41,7 @@ jobs:
           key: mix-test-${{ hashFiles('mix.lock', 'devenv.lock') }}
 
   image:
-    uses: ./.github/workflows/build.yml
+    uses: ./.github/workflows/elixir-build.yml
     secrets: inherit
     with:
       ref: ${{ github.event.pull_request.head.sha || github.sha }}
