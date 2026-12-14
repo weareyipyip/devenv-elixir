@@ -1,4 +1,4 @@
-# Internal: the image and SBOM job that ci.yml, preview.yml and release.yml share. Projects
+# Internal: the image and SBOM job that elixir-ci.yml, elixir-preview.yml and elixir-release.yml share. Projects
 # call those, not this; the inputs here are theirs to set.
 name: Image and SBOM
 on:
@@ -112,7 +112,7 @@ jobs:
           SBOM_VERSION: ${{ inputs.sbom-version }}
         run: devenv --profile ci shell -- upload-sbom "$SBOM_VERSION" >> "$GITHUB_STEP_SUMMARY"
       # the push comes last: an image in the registry is one whose run passed every step,
-      # which release.yml relies on
+      # which elixir-release.yml relies on
       - id: auth
         if: inputs.push-image != '' && inputs.gcp-workload-identity-provider != ''
         uses: google-github-actions/auth@v3
