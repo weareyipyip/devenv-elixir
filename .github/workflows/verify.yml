@@ -1,0 +1,60 @@
+# Reusable: marks an image as verified for the triggering commit, after the caller's own
+# checks of it passed, such as a staging deploy with a health check. Tags the digest, not a
+# tag, as verified-<commit sha>: a re-run or a second pre-release of the commit may have
+# pushed another image to <image>:<commit sha> since. release.yml with require-verified
+# deploys only an image with that tag.
+# The caller grants id-token write for the gcp inputs and passes `secrets: inherit`.
+name: Verify
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: <image>@<digest> that passed, such as release.yml's output image
+        type: string
+        required: true
+      gcp-workload-identity-provider:
+        description: with gcp-service-account, use a Google access token. Otherwise secrets REGISTRY_TOKEN and REGISTRY_USER
+        type: string
+        default: ""
+      gcp-service-account:
+        type: string
+        default: ""
+    outputs:
+      image:
+        description: <image>:verified-<commit sha>
+        value: ${{ jobs.verify.outputs.image }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: Mark as verified
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.tag.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.2
+      - name: Install devenv
+        run: nix profile add "github:cachix/devenv-nixpkgs/$(jq -r .nodes.nixpkgs.locked.rev devenv.lock)#devenv"
+      - id: auth
+        if: inputs.gcp-workload-identity-provider != ''
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ inputs.gcp-workload-identity-provider }}
+          service_account: ${{ inputs.gcp-service-account }}
+          token_format: access_token
+      - id: tag
+        env:
+          IMAGE: ${{ inputs.image }}
+          REGISTRY_TOKEN: ${{ steps.auth.outputs.access_token || secrets.REGISTRY_TOKEN }}
+          REGISTRY_USER: ${{ steps.auth.outputs.access_token && 'oauth2accesstoken' || secrets.REGISTRY_USER }}
+        run: |
+          if [[ "$IMAGE" != *@sha256:* ]]; then
+            echo "::error::image $IMAGE is not <image>@<digest>"
+            exit 1
+          fi
+          image=$(devenv --profile ci shell -- tag-image "$IMAGE" "verified-$GITHUB_SHA")
+          echo "image=$image" | tee -a "$GITHUB_OUTPUT"
