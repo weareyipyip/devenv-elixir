@@ -33,7 +33,7 @@ on:
         default: ""
     outputs:
       image:
-        description: the image reference that was pushed, empty if none
+        description: <image>@<digest> as pushed, empty if none
         value: ${{ jobs.image.outputs.image }}
 
 # pipefail; the default shell without `shell:` is bash -e only
@@ -132,5 +132,5 @@ jobs:
           export SHORT_SHA
           # shellcheck disable=SC2016 # envsubst gets the variable name, unexpanded
           image=$(envsubst '$SHORT_SHA' <<< "$IMAGE")
-          devenv --profile ci shell -- push-image "$image"
-          echo "image=$image" >> "$GITHUB_OUTPUT"
+          pushed=$(devenv --profile ci shell -- push-image "$image")
+          echo "image=$pushed" | tee -a "$GITHUB_OUTPUT"

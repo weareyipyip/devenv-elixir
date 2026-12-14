@@ -11,6 +11,7 @@ on:
       - .github/workflows/build.yml
       - .github/workflows/preview.yml
       - .github/workflows/release.yml
+      - .github/workflows/verify.yml
   push:
     branches: [main]
     paths: *paths

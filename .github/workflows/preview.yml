@@ -19,7 +19,7 @@ on:
         default: ""
     outputs:
       image:
-        description: the preview image that was pushed, empty if none
+        description: <image>@<digest> of the preview image that was pushed, empty if none
         value: ${{ jobs.image.outputs.image }}
 
 jobs:
