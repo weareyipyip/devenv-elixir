@@ -68,75 +68,86 @@ elixir.ci.dependencyTrack = {
   url = "https://dtrack.example.com";
   project = "my-app";
 };
+# optional, run against outputs.image before the push
+scripts.smoke-test.exec = "...";
 ```
 
-Without `dependencyTrack.project` there is no `upload-sbom`; with it, `url` is required. Extra request headers, such as those for an auth proxy, map a header name to the env var that holds its value, so the secret stays out of the Nix store; the script fails if that var is unset:
-
-```nix
-elixir.ci.dependencyTrack.headers = {
-  "CF-Access-Client-Id" = "CF_ACCESS_CLIENT_ID";
-  "CF-Access-Client-Secret" = "CF_ACCESS_CLIENT_SECRET";
-};
-```
+Without `dependencyTrack.project`, `upload-sbom` skips; with it, `url` is required. Extra request headers, such as those for an auth proxy, come from the env var `DTRACK_HEADERS` as a JSON object, so they stay out of the Nix store: `{"CF-Access-Client-Id": "...", "CF-Access-Client-Secret": "..."}`.
 
 | Script | Does | stdout |
 |---|---|---|
 | `build-output <name>` | builds `outputs.<name>` | store path |
 | `build-sbom` | writes `sbom.cdx.json` | component count |
-| `export-deps <dir>` | exports the `outputs.deps` closure | |
+| `export-deps <dir>` | copies the `outputs.deps` closure to a file binary cache in `<dir>` | |
+| `import-deps <dir>` | copies it back into the store | |
+| `smoke-test` | the project's check; by default does nothing | |
 | `push-image <image:tag>` | skopeo push; env `REGISTRY_TOKEN`, optional `REGISTRY_USER` (default `oauth2accesstoken`, for a Google access token) | pushed image |
-| `scan-deps` | osv-scanner on `mix.lock`, writes `osv.json`, report only | vulnerability count |
-| `upload-sbom <version>` | posts the SBOM to Dependency-Track; env `DTRACK_API_KEY` and the vars named in `headers` | HTTP status |
+| `resolve-image <image:tag>` | the tag's digest, same env as `push-image`; fails when the tag is missing | `<image>@<digest>` |
+| `scan-deps` | osv-scanner on `mix.lock`, writes `osv.json`, report only; says so when the scan itself failed | vulnerability count |
+| `upload-sbom <version>` | posts the SBOM to Dependency-Track; env `DTRACK_API_KEY`, optional `DTRACK_HEADERS`; skips without either the project or the key | HTTP status |
 
 Run them as `devenv --profile ci shell -- <script>`. They know nothing about the CI system: values come in as arguments, secrets as env vars, and the one result line on stdout is for a summary.
 
 ### Reusable workflows
 
-Two workflows hold the CI policy, so a project only passes what is its own: the image repository, the registry login and whether it wants previews. Both need the ci module and `outputs.deps`, pass secrets with `secrets: inherit`, and need `id-token: write` only for the gcp inputs.
+Three workflows hold the CI policy, so a project only passes what is its own: the image repository and the registry login. They need the ci module and `outputs.deps`, pass secrets with `secrets: inherit`, and need `id-token: write` only for the gcp inputs.
 
 ```yaml
-# on pull_request (with the labeled type for previews) and push to main
+# ci: on pull_request and push to main
 jobs:
   ci:
     uses: weareyipyip/devenv-elixir/.github/workflows/ci.yml@<commit>
+    secrets: inherit
+```
+
+```yaml
+# preview, its own workflow file: on pull_request: types: [labeled, synchronize]
+jobs:
+  preview:
+    uses: weareyipyip/devenv-elixir/.github/workflows/preview.yml@<commit>
     secrets: inherit
     permissions:
       contents: read
       id-token: write
     with:
       image: europe-docker.pkg.dev/my-project/my-app/backend
-      preview: true
       gcp-workload-identity-provider: projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>
       gcp-service-account: ci@my-project.iam.gserviceaccount.com
 ```
 
 ```yaml
-# on release: [prereleased, released]
+# release: on release: types: [published, released]
 jobs:
   release:
     uses: weareyipyip/devenv-elixir/.github/workflows/release.yml@<commit>
     secrets: inherit
+    permissions:
+      contents: read
+      id-token: write
     with:
       image: europe-docker.pkg.dev/my-project/my-app/backend
       gcp-workload-identity-provider: ...
       gcp-service-account: ...
   deploy:
     needs: release
-    # needs.release.outputs.version and needs.release.outputs.image
+    if: needs.release.outputs.image != ''
+    # needs.release.outputs.version and needs.release.outputs.image (<image>@<digest>)
 ```
 
 `ci.yml`:
 
-- **Tests:** `devenv test`, with `deps` and `_build` cached from the default branch; not on a labeled run.
-- **Image and SBOM:** from the PR head, on every run and on a run labeled `preview`. With `preview`, a pull request with the `preview` label pushes `<image>:pr-<number>-<8 character sha>`; the output `image` is what was pushed. Branch runs upload the SBOM under the branch name.
+- **Tests:** `devenv test`, with `deps` and `_build` cached from the default branch.
+- **Image and SBOM:** from the PR head, without a push. Pushes upload the SBOM under the branch name.
+
+`preview.yml` is a separate workflow so that a label event never adds a run of `ci.yml`: a skipped required check counts as passed, and only the latest run of a workflow counts. With the `preview` label it pushes `<image>:pr-<number>-<8 character sha>`; the output `image` is what was pushed.
 
 `release.yml`:
 
-- **Version:** the tag without a leading `v` and a pre-release suffix: `v1.2.3-rc.1` gives `1.2.3`.
-- **Pre-release:** writes the version to `VERSION`, builds, pushes `<image>:<commit sha>` and uploads the SBOM under the tag name.
-- **Release:** builds nothing, so the deploy can reuse the image the pre-release pushed and verified.
+- **Version:** the tag without a leading `v` and a pre-release suffix: `v1.2.3-rc.1` gives `1.2.3`. Other tags fail.
+- **Pre-release:** on `published` with the pre-release flag, also from a draft. Writes the version to `VERSION`, builds, uploads the SBOM under the tag name and pushes `<image>:<commit sha>`.
+- **Release:** on `released`, builds nothing. It resolves `<image>:<commit sha>` to a digest and fails when no pre-release of that commit passed, so the deploy gets the exact image that was verified.
 
-Both build through `build.yml`, which they share: it restores and on the default branch saves the compiled Hex deps, runs `build-sbom`, `smoke-test` if the project's ci profile defines it, the push, and `scan-deps` (not on a release), and keeps `sbom.cdx.json` and `osv.json` as the `sbom` artifact. It pushes with a Google access token from the gcp inputs, otherwise with the secrets `REGISTRY_TOKEN` and `REGISTRY_USER`. The SBOM upload needs `dependencyTrack.project` and the `DTRACK_API_KEY` secret; the env vars in `dependencyTrack.headers` come from secrets of the same name.
+All build through `build.yml`, which they share: it restores and on the default branch saves the compiled Hex deps (an import failure falls back to compiling them), runs `build-sbom`, `smoke-test`, `scan-deps` (not on a release or preview), keeps `sbom.cdx.json` and `osv.json` as the `sbom` artifact, uploads the SBOM, and pushes as its very last step, so an image in the registry always comes from a run that passed. It pushes with a Google access token from the gcp inputs, otherwise with the secrets `REGISTRY_TOKEN` and `REGISTRY_USER`. The SBOM upload uses the secrets `DTRACK_API_KEY` and optionally `DTRACK_HEADERS`.
 
 ## Test
 

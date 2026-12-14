@@ -1,5 +1,5 @@
-# Internal: the image and SBOM job that ci.yml and release.yml share. Projects call those,
-# not this; the inputs here are theirs to set.
+# Internal: the image and SBOM job that ci.yml, preview.yml and release.yml share. Projects
+# call those, not this; the inputs here are theirs to set.
 name: Image and SBOM
 on:
   workflow_call:
@@ -36,6 +36,11 @@ on:
         description: the image reference that was pushed, empty if none
         value: ${{ jobs.image.outputs.image }}
 
+# pipefail; the default shell without `shell:` is bash -e only
+defaults:
+  run:
+    shell: bash
+
 jobs:
   image:
     name: Image and SBOM
@@ -56,8 +61,8 @@ jobs:
       # devenv from the locked nixpkgs, matching the project's devenv.lock
       - name: Install devenv
         run: nix profile add "github:cachix/devenv-nixpkgs/$(jq -r .nodes.nixpkgs.locked.rev devenv.lock)#devenv"
-      # only the compiled Hex deps are worth caching: the rest comes from cache.nixos.org in seconds.
-      # Keyed on the derivation, so the key changes exactly when the deps would rebuild.
+      # only the compiled Hex deps are worth caching. Keyed on the derivation, so the key
+      # changes exactly when the deps would rebuild.
       - id: deps-key
         run: |
           drv=$(devenv eval outputs.deps.drvPath | jq -er '."outputs.deps.drvPath"')
@@ -67,12 +72,12 @@ jobs:
         with:
           path: ~/devenv-deps
           key: ${{ steps.deps-key.outputs.key }}
-      # its references (Erlang, Hex) are fetched before the import
+      # a cache key cannot be overwritten, so a bad entry would fail every run until the deps
+      # change; on failure the build compiles the deps instead
       - name: Import cached deps
         if: steps.deps.outputs.cache-hit == 'true'
-        run: |
-          xargs nix-store -r < ~/devenv-deps/refs > /dev/null
-          nix-store --import < ~/devenv-deps/closure
+        continue-on-error: true
+        run: devenv --profile ci shell -- import-deps ~/devenv-deps
       - name: Build image and SBOM
         run: devenv --profile ci shell -- build-sbom >> "$GITHUB_STEP_SUMMARY"
       # saved from the default branch only: every branch can restore it
@@ -84,14 +89,30 @@ jobs:
         with:
           path: ~/devenv-deps
           key: ${{ steps.deps-key.outputs.key }}
-      # when the project's ci profile defines a smoke-test script
       - name: Smoke test
-        run: |
-          if devenv --profile ci shell -- bash -c 'type -t smoke-test' > /dev/null 2>&1; then
-            devenv --profile ci shell -- smoke-test
-          else
-            echo "no smoke-test script, skipped"
-          fi
+        run: devenv --profile ci shell -- smoke-test
+      - name: Scan mix.lock
+        if: inputs.scan-deps
+        run: devenv --profile ci shell -- scan-deps >> "$GITHUB_STEP_SUMMARY"
+      # also after a failure, when the SBOM and scan are most useful
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: sbom
+          path: |
+            sbom.cdx.json
+            osv.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload SBOM
+        if: inputs.sbom-version != ''
+        env:
+          DTRACK_API_KEY: ${{ secrets.DTRACK_API_KEY }}
+          DTRACK_HEADERS: ${{ secrets.DTRACK_HEADERS }}
+          SBOM_VERSION: ${{ inputs.sbom-version }}
+        run: devenv --profile ci shell -- upload-sbom "$SBOM_VERSION" >> "$GITHUB_STEP_SUMMARY"
+      # the push comes last: an image in the registry is one whose run passed every step,
+      # which release.yml relies on
       - id: auth
         if: inputs.push-image != '' && inputs.gcp-workload-identity-provider != ''
         uses: google-github-actions/auth@v3
@@ -113,32 +134,3 @@ jobs:
           image=$(envsubst '$SHORT_SHA' <<< "$IMAGE")
           devenv --profile ci shell -- push-image "$image"
           echo "image=$image" >> "$GITHUB_OUTPUT"
-      - name: Scan mix.lock
-        if: inputs.scan-deps
-        run: devenv --profile ci shell -- scan-deps >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: sbom
-          path: |
-            sbom.cdx.json
-            osv.json
-          if-no-files-found: ignore
-          retention-days: 7
-      # exports DTRACK_API_KEY and the env vars dependencyTrack.headers names from the secrets of the same name
-      - name: Upload SBOM
-        if: inputs.sbom-version != ''
-        env:
-          SECRETS: ${{ toJSON(secrets) }}
-          SBOM_VERSION: ${{ inputs.sbom-version }}
-        run: |
-          if devenv eval elixir.ci.dependencyTrack.project | jq -e '.[] == null' > /dev/null; then
-            echo "no dependencyTrack.project, skipped"; exit 0
-          fi
-          if [ -z "$(jq -r '.DTRACK_API_KEY // empty' <<< "$SECRETS")" ]; then
-            echo "no DTRACK_API_KEY secret, skipped"; exit 0
-          fi
-          headers=$(devenv eval elixir.ci.dependencyTrack.headers | jq -r '.[][]')
-          for var in DTRACK_API_KEY $headers; do
-            export "$var=$(jq -r --arg var "$var" '.[$var] // empty' <<< "$SECRETS")"
-          done
-          devenv --profile ci shell -- upload-sbom "$SBOM_VERSION" >> "$GITHUB_STEP_SUMMARY"
