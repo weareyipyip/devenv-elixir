@@ -75,8 +75,8 @@ in
       scripts.smoke-test.exec = lib.mkDefault ''echo "no smoke-test, skipped"'';
 
       # usage: push-image <image:tag>, with REGISTRY_TOKEN set; REGISTRY_USER defaults to
-      # oauth2accesstoken, the user for a Google access token. Prints <image>@<digest>, the
-      # image as pushed, which a later push to the same tag does not change.
+      # oauth2accesstoken, the user for a Google access token. Prints the pushed image as a
+      # digest reference (repository@sha256:...), which a later push to the same tag does not change.
       scripts.push-image.exec = ''
         set -euo pipefail
         image=$(build-output image)
@@ -85,8 +85,8 @@ in
         echo "''${1%:*}@$(cat "$digest")"
       '';
 
-      # usage: tag-image <image>@<digest> <tag>, with the push-image env; adds the tag to that
-      # digest in the same repository and prints <image>:<tag>. The digest stays the same:
+      # usage: tag-image <digest reference> <tag>, with the push-image env; adds the tag to that
+      # image in the same repository and prints <repository>:<tag>. The digest stays the same:
       # skopeo fails rather than convert the manifest.
       scripts.tag-image.exec = ''
         set -euo pipefail
@@ -96,7 +96,7 @@ in
         echo "$target"
       '';
 
-      # usage: resolve-image <image:tag>, with the push-image env; prints <image>@<digest>,
+      # usage: resolve-image <image:tag>, with the push-image env; prints the image as a digest reference,
       # fails when the tag does not exist
       scripts.resolve-image.exec = ''
         set -euo pipefail
