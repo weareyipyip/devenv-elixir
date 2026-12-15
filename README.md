@@ -57,7 +57,7 @@ Without `dependencyTrack.project`, `upload-sbom` skips; with it, `url` is requir
 | `scan-deps` | osv-scanner on `kit.ci.lockfiles`, writes `osv.json`, report only; says so when the scan itself failed; skips without lockfiles | vulnerability count |
 | `upload-sbom <version>` | posts the SBOM to Dependency-Track; env `DTRACK_API_KEY`, optional `DTRACK_HEADERS`; skips without either the project or the key | HTTP status |
 
-A **digest reference** names an image by the hash of its content: `<repository>@sha256:<hash>`, such as `europe-docker.pkg.dev/my-project/my-app/backend@sha256:3f1c…`. Unlike a tag it can never point at another image, so the image that was checked is the one that gets deployed. The scripts and workflows pass images on that way.
+A **digest reference** is `<repository>@sha256:<hash>`. Unlike a tag it can never point at another image, so the image that was checked is the one that gets deployed. The scripts and workflows pass images on that way.
 
 Run them as `devenv --profile ci shell -- <script>`.
 
@@ -93,8 +93,7 @@ jobs:
       image: europe-docker.pkg.dev/my-project/my-app/backend
       gcp-workload-identity-provider: ...
       gcp-service-account: ...
-      # optional: a release deploys only an image that mark-verified.yml marked
-      require-verified: true
+      require-verified: true # optional
   deploy:
     needs: release
     if: needs.release.outputs.image != ''
@@ -119,9 +118,7 @@ With the `preview` label, `preview.yml` pushes `<image>:pr-<number>-<8 character
 - **Version:** the tag without a leading `v` and a pre-release suffix: `v1.2.3-rc.1` gives `1.2.3`. Other tags fail.
 - **Pre-release:** on `published` with the pre-release flag, also from a draft. Writes the version to `VERSION`, builds, uploads the SBOM under the tag name and pushes `<image>:<commit sha>`. The output `image` is that push as a digest reference.
 - **Release:** on `released`, builds nothing. It resolves `<image>:<commit sha>` to a digest and fails when no pre-release of that commit passed.
-- **Verified:** with `require-verified`, the release resolves `verified-<commit sha>` instead. `mark-verified.yml` adds that tag to a digest once the project's own checks of it passed, typically a staging deploy with a health check. Production then only gets an image that ran on staging.
+- **Verified:** with `require-verified`, the release resolves `verified-<commit sha>` instead, the tag `mark-verified.yml` adds once the project's own checks passed, typically a staging deploy. Production then only gets an image that ran on staging.
 - **Directly published release:** GitHub sends both `published` and `released`. The `published` run builds nothing and outputs no image, so a deploy job with `if: needs.release.outputs.image != ''` only runs once.
-
-`mark-verified.yml` tags the digest it is given, not `<image>:<commit sha>`: a re-run or a second pre-release of the commit may have pushed another image to that tag in the meantime.
 
 All build through `build.yml`, which they share: it restores and on the default branch saves the compiled deps (an import failure falls back to compiling them), runs `build-sbom`, `smoke-test`, `scan-deps` (not on a release or preview), keeps `sbom.cdx.json` and `osv.json` as the `sbom` artifact, uploads the SBOM, and pushes as its very last step. It pushes with a Google access token from the gcp inputs, otherwise with the secrets `REGISTRY_TOKEN` and `REGISTRY_USER`. The SBOM upload uses the secrets `DTRACK_API_KEY` and optionally `DTRACK_HEADERS`.
