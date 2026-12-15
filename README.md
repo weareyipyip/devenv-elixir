@@ -1,6 +1,6 @@
 # devenv-kit
 
-Nix helpers, devenv modules and reusable GitHub workflows that build, scan and ship apps from a stock devenv setup. One repository with a folder per language:
+Nix helpers, devenv modules and reusable GitHub workflows that build, scan and ship apps from a stock devenv setup, with a folder per language:
 
 | Flavour | Folder | CI workflow |
 |---|---|---|
@@ -20,13 +20,11 @@ To update, change the commit and run `devenv update devenv-kit`. Pin the same co
 
 ## Layout
 
-- `<flavour>/default.nix`: the helpers, imported as `import "${inputs.devenv-kit}/<flavour>" { ... }`.
-- `<flavour>/modules/`: devenv modules; `<flavour>/modules/ci.nix` is the shared ci module with that flavour's lockfiles.
-- `<flavour>/fixtures/` and `<flavour>/fixtures.nix`: test apps and their outputs. The root `devenv.nix` imports every flavour's `fixtures.nix`.
+- `<flavour>/default.nix`: the helpers.
+- `<flavour>/modules/ci.nix`: the shared ci module with that flavour's lockfiles.
+- `<flavour>/fixtures/` and `<flavour>/fixtures.nix`: test apps and their outputs.
 - `modules/ci.nix` and `.github/workflows/{build,preview,release}.yml`: the CI that every flavour shares, below.
-- `.github/workflows/<flavour>-*.yml`: GitHub only runs reusable workflows from `.github/workflows` itself, not from subfolders, so these take the flavour as a prefix. `<flavour>-ci.yml` runs the flavour's tests; `<flavour>-fixtures.yml` only runs for changes that can affect that flavour.
-
-A flavour folder holds only what is specific to its language; the rest is shared at the root.
+- `.github/workflows/<flavour>-*.yml`: GitHub only runs reusable workflows from `.github/workflows` itself, not from subfolders, so these take the flavour as a prefix.
 
 ## CI
 

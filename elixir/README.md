@@ -4,15 +4,7 @@ Nix helpers that build Elixir releases, images and SBOMs from a stock devenv set
 
 ## Use
 
-```yaml
-# devenv.yaml
-inputs:
-  devenv-kit:
-    url: github:weareyipyip/devenv-kit/<commit>
-    flake: false
-```
-
-Pin a commit. To update, change it and run `devenv update devenv-kit`.
+With the `devenv-kit` [input](../README.md):
 
 ```nix
 # devenv.nix
@@ -60,17 +52,7 @@ in
 
 ## CI
 
-The Elixir ci module is [the shared one](../README.md#ci) with `scan-deps` on `mix.lock`:
-
-```nix
-imports = [ "${inputs.devenv-kit}/elixir/modules/ci.nix" ];
-kit.ci.dependencyTrack = {
-  url = "https://dtrack.example.com";
-  project = "my-app";
-};
-```
-
-For pull requests and the default branch, call `elixir-ci.yml`; previews and releases use the shared `preview.yml` and `release.yml`.
+`elixir/modules/ci.nix` is [the shared ci module](../README.md#ci) with `scan-deps` on `mix.lock`. Previews and releases use the shared `preview.yml` and `release.yml`.
 
 ```yaml
 # ci: on pull_request and push to main
