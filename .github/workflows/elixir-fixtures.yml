@@ -1,5 +1,4 @@
 name: Elixir fixtures
-# only for changes that can affect the Elixir helpers or the shared CI
 on:
   pull_request:
     paths: &paths

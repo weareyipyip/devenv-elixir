@@ -1,4 +1,3 @@
-# The Elixir fixtures, as a devenv module that the root devenv.nix imports.
 { pkgs, lib, config, ... }:
 let
   helpers = otp: elixir: import ./. { inherit pkgs lib otp elixir; };
@@ -70,7 +69,7 @@ in
     root = ./fixtures/git-deps;
   };
 
-  # the ci module and outputs.deps, for the reusable workflow's self-test in fixtures.yml
+  # the ci module and outputs.deps, for the reusable workflow's self-test in elixir-fixtures.yml
   imports = [ ./modules/ci.nix ];
   outputs.deps = imageApp.deps;
 
