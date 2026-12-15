@@ -33,7 +33,7 @@ on:
         default: ""
     outputs:
       image:
-        description: <image>@<digest> as pushed, empty if none
+        description: the pushed image as a digest reference (repository@sha256:...), empty if none
         value: ${{ jobs.image.outputs.image }}
 
 # pipefail; the default shell without `shell:` is bash -e only

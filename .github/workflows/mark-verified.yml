@@ -9,7 +9,7 @@ on:
   workflow_call:
     inputs:
       image:
-        description: <image>@<digest> that passed, such as release.yml's output image
+        description: the image that passed, as a digest reference (repository@sha256:...), such as release.yml's output image
         type: string
         required: true
       gcp-workload-identity-provider:
@@ -53,7 +53,7 @@ jobs:
           REGISTRY_USER: ${{ steps.auth.outputs.access_token && 'oauth2accesstoken' || secrets.REGISTRY_USER }}
         run: |
           if [[ "$IMAGE" != *@sha256:* ]]; then
-            echo "::error::image $IMAGE is not <image>@<digest>"
+            echo "::error::image $IMAGE is not a digest reference (repository@sha256:...)"
             exit 1
           fi
           image=$(devenv --profile ci shell -- tag-image "$IMAGE" "verified-$GITHUB_SHA")
