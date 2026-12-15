@@ -8,7 +8,7 @@
 # - a release builds nothing: it resolves that tag to a digest and fails when there is none,
 #   so the caller deploys <image>@<digest>, the exact image a passing pre-release pushed
 # - with require-verified, the release resolves verified-<commit sha> instead: the tag
-#   verify.yml adds once the caller's own checks, such as a staging deploy, passed
+#   mark_verified.yml adds once the caller's own checks, such as a staging deploy, passed
 # The caller grants id-token write for the gcp inputs and passes `secrets: inherit`;
 # its deploy job `needs` this one and runs when the output image is set: on a pre-release
 # the image it pushed, on a release the image it resolved.
@@ -28,7 +28,7 @@ on:
         type: string
         default: ""
       require-verified:
-        description: a release only resolves an image that verify.yml marked as verified for its commit
+        description: a release only resolves an image that mark_verified.yml marked as verified for its commit
         type: boolean
         default: false
     outputs:
@@ -92,7 +92,7 @@ jobs:
           service_account: ${{ inputs.gcp-service-account }}
           token_format: access_token
       # fails when no pre-release of this commit passed: build.yml pushes as its last step;
-      # with require-verified, when the caller did not run verify.yml after its checks
+      # with require-verified, when the caller did not run mark_verified.yml after its checks
       - id: resolve
         env:
           IMAGE: ${{ inputs.image }}:${{ inputs.require-verified && 'verified-' || '' }}${{ github.sha }}
