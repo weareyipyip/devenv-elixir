@@ -23,7 +23,7 @@ To update, change the commit and run `devenv update devenv-kit`. Pin the same co
 - `<flavour>/default.nix`: the helpers.
 - `<flavour>/modules/ci.nix`: the shared ci module with that flavour's lockfiles.
 - `<flavour>/fixtures/` and `<flavour>/fixtures.nix`: test apps and their outputs.
-- `modules/ci.nix` and `.github/workflows/{build,preview,release,verify}.yml`: the CI that every flavour shares, below.
+- `modules/ci.nix` and `.github/workflows/{build,preview,release,mark_verified}.yml`: the CI that every flavour shares, below.
 - `.github/workflows/<flavour>-*.yml`: that flavour's workflows.
 
 ## CI
@@ -91,7 +91,7 @@ jobs:
       image: europe-docker.pkg.dev/my-project/my-app/backend
       gcp-workload-identity-provider: ...
       gcp-service-account: ...
-      # optional: a release deploys only an image that verify.yml marked
+      # optional: a release deploys only an image that mark_verified.yml marked
       require-verified: true
   deploy:
     needs: release
@@ -102,7 +102,7 @@ jobs:
   verify:
     needs: [release, deploy]
     if: github.event.action == 'published'
-    uses: weareyipyip/devenv-kit/.github/workflows/verify.yml@<commit>
+    uses: weareyipyip/devenv-kit/.github/workflows/mark_verified.yml@<commit>
     secrets: inherit
     with:
       image: ${{ needs.release.outputs.image }}
@@ -117,9 +117,9 @@ With the `preview` label, `preview.yml` pushes `<image>:pr-<number>-<8 character
 - **Version:** the tag without a leading `v` and a pre-release suffix: `v1.2.3-rc.1` gives `1.2.3`. Other tags fail.
 - **Pre-release:** on `published` with the pre-release flag, also from a draft. Writes the version to `VERSION`, builds, uploads the SBOM under the tag name and pushes `<image>:<commit sha>`. The output `image` is that push as `<image>@<digest>`.
 - **Release:** on `released`, builds nothing. It resolves `<image>:<commit sha>` to a digest and fails when no pre-release of that commit passed.
-- **Verified:** with `require-verified`, the release resolves `verified-<commit sha>` instead. `verify.yml` adds that tag to a digest once the project's own checks of it passed, typically a staging deploy with a health check. Production then only gets an image that ran on staging.
+- **Verified:** with `require-verified`, the release resolves `verified-<commit sha>` instead. `mark_verified.yml` adds that tag to a digest once the project's own checks of it passed, typically a staging deploy with a health check. Production then only gets an image that ran on staging.
 - **Directly published release:** GitHub sends both `published` and `released`. The `published` run builds nothing and outputs no image, so a deploy job with `if: needs.release.outputs.image != ''` only runs once.
 
-`verify.yml` tags the digest it is given, not `<image>:<commit sha>`: a re-run or a second pre-release of the commit may have pushed another image to that tag in the meantime.
+`mark_verified.yml` tags the digest it is given, not `<image>:<commit sha>`: a re-run or a second pre-release of the commit may have pushed another image to that tag in the meantime.
 
 All build through `build.yml`, which they share: it restores and on the default branch saves the compiled deps (an import failure falls back to compiling them), runs `build-sbom`, `smoke-test`, `scan-deps` (not on a release or preview), keeps `sbom.cdx.json` and `osv.json` as the `sbom` artifact, uploads the SBOM, and pushes as its very last step. It pushes with a Google access token from the gcp inputs, otherwise with the secrets `REGISTRY_TOKEN` and `REGISTRY_USER`. The SBOM upload uses the secrets `DTRACK_API_KEY` and optionally `DTRACK_HEADERS`.

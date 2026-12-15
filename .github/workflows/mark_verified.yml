@@ -4,7 +4,7 @@
 # pushed another image to <image>:<commit sha> since. release.yml with require-verified
 # deploys only an image with that tag.
 # The caller grants id-token write for the gcp inputs and passes `secrets: inherit`.
-name: Verify
+name: Mark verified
 on:
   workflow_call:
     inputs:
