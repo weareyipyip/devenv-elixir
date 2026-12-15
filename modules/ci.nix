@@ -76,7 +76,7 @@ in
 
       # usage: push-image <image:tag>, with REGISTRY_TOKEN set; REGISTRY_USER defaults to
       # oauth2accesstoken, the user for a Google access token. Prints the pushed image as a
-      # digest reference (repository@sha256:...), which a later push to the same tag does not change.
+      # digest reference.
       scripts.push-image.exec = ''
         set -euo pipefail
         image=$(build-output image)
@@ -85,9 +85,8 @@ in
         echo "''${1%:*}@$(cat "$digest")"
       '';
 
-      # usage: tag-image <digest reference> <tag>, with the push-image env; adds the tag to that
-      # image in the same repository and prints <repository>:<tag>. The digest stays the same:
-      # skopeo fails rather than convert the manifest.
+      # usage: tag-image <digest reference> <tag>, with the push-image env; prints <repository>:<tag>.
+      # With --preserve-digests skopeo fails rather than convert the manifest, so the digest stays the same.
       scripts.tag-image.exec = ''
         set -euo pipefail
         creds="''${REGISTRY_USER:-oauth2accesstoken}:$REGISTRY_TOKEN"

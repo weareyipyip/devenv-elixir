@@ -19,7 +19,7 @@ on:
         default: ""
     outputs:
       image:
-        description: the pushed preview image as a digest reference (repository@sha256:...), empty if none
+        description: the pushed preview image as a digest reference, empty if none
         value: ${{ jobs.image.outputs.image }}
 
 jobs:

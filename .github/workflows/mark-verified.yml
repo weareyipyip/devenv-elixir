@@ -1,15 +1,13 @@
-# Reusable: marks an image as verified for the triggering commit, after the caller's own
-# checks of it passed, such as a staging deploy with a health check. Tags the digest, not a
-# tag, as verified-<commit sha>: a re-run or a second pre-release of the commit may have
-# pushed another image to <image>:<commit sha> since. release.yml with require-verified
-# deploys only an image with that tag.
+# Run after the caller's own checks of the image passed, such as a staging deploy. Tags the
+# digest, not <image>:<commit sha>, as verified-<commit sha>: a re-run or a second pre-release
+# of the commit may have pushed another image to <image>:<commit sha> since.
 # The caller grants id-token write for the gcp inputs and passes `secrets: inherit`.
 name: Mark verified
 on:
   workflow_call:
     inputs:
       image:
-        description: the image that passed, as a digest reference (repository@sha256:...), such as release.yml's output image
+        description: the image that passed, as a digest reference, such as release.yml's output image
         type: string
         required: true
       gcp-workload-identity-provider:

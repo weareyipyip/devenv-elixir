@@ -36,7 +36,7 @@ on:
         description: the version the release builds, e.g. 1.2.3
         value: ${{ jobs.version.outputs.version }}
       image:
-        description: the image to deploy as a digest reference (repository@sha256:...), from the pre-release build or the release's resolve; empty when neither ran
+        description: the image to deploy as a digest reference, empty if none
         value: ${{ jobs.resolve.outputs.image || jobs.image.outputs.image }}
 
 defaults:
