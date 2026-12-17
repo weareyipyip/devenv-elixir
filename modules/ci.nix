@@ -4,10 +4,17 @@
 # and each prints at most one result line to stdout, the rest goes to stderr.
 { lib, config, ... }:
 let
-  cfg = config.elixir.ci;
+  cfg = config.kit.ci;
 in
 {
-  options.elixir.ci.dependencyTrack = {
+  options.kit.ci.lockfiles = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    default = [ ];
+    example = [ "mix.lock" ];
+    description = "Lockfiles for scan-deps, relative to the project root; a flavour's ci module sets its own. Without any, scan-deps skips.";
+  };
+
+  options.kit.ci.dependencyTrack = {
     url = lib.mkOption {
       type = lib.types.str;
       example = "https://dtrack.example.com";
@@ -47,7 +54,7 @@ in
         jq -r '"SBOM: \(.components | map(select(.type != "file")) | length) components"' sbom.cdx.json
       '';
 
-      # usage: export-deps <dir>; the compiled Hex deps with their whole closure, for a CI
+      # usage: export-deps <dir>; the compiled deps with their whole closure, for a CI
       # cache to import. The whole closure, so the import does not depend on cache.nixos.org
       # having every reference, such as a locally built NIF or anything on macOS.
       scripts.export-deps.exec = ''
@@ -86,16 +93,22 @@ in
 
       # report only: writes osv.json and never fails on findings, but says so when the scan
       # itself failed, as osv-scanner then still writes an empty, clean-looking osv.json
-      scripts.scan-deps.exec = ''
-        set -uo pipefail
-        osv-scanner scan source -L mix.lock --format json --output osv.json >&2
-        status=$?
-        if [ "$status" -gt 1 ]; then
-          echo "osv-scanner: scan failed (exit $status), no result"
-          exit 0
-        fi
-        jq -r '[.results[].packages[]] as $p | "osv-scanner: \([$p[] | .vulnerabilities // [] | .[]] | length) vulnerabilities in \($p | length) vulnerable packages"' osv.json
-      '';
+      scripts.scan-deps.exec =
+        if cfg.lockfiles == [ ] then
+          ''echo "no kit.ci.lockfiles, skipped"''
+        else
+          ''
+            set -uo pipefail
+            osv-scanner scan source ${
+              lib.concatMapStringsSep " " (file: "-L ${lib.escapeShellArg file}") cfg.lockfiles
+            } --format json --output osv.json >&2
+            status=$?
+            if [ "$status" -gt 1 ]; then
+              echo "osv-scanner: scan failed (exit $status), no result"
+              exit 0
+            fi
+            jq -r '[.results[].packages[]] as $p | "osv-scanner: \([$p[] | .vulnerabilities // [] | .[]] | length) vulnerabilities in \($p | length) vulnerable packages"' osv.json
+          '';
 
       # usage: upload-sbom <project version>, with DTRACK_API_KEY set and optionally
       # DTRACK_HEADERS, a JSON object of extra request headers such as an auth proxy's.

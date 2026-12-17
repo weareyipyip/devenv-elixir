@@ -49,7 +49,7 @@ let
         };
       }
     else
-      throw "devenv-elixir: mix.lock entry ${app} is neither a public Hex package nor a git dependency";
+      throw "devenv-kit/elixir: mix.lock entry ${app} is neither a public Hex package nor a git dependency";
 
   dependencies = map fetchDependency dependencyLines;
 in

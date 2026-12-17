@@ -9,7 +9,7 @@
 #   so the caller deploys <image>@<digest>, the exact image a passing pre-release pushed
 # The caller grants id-token write for the gcp inputs and passes `secrets: inherit`;
 # its deploy job `needs` this one and runs when the output image is set.
-name: Elixir release
+name: Release
 on:
   workflow_call:
     inputs:
