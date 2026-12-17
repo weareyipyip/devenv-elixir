@@ -1,0 +1,136 @@
+# Internal: the image and SBOM job that ci.yml, preview.yml and release.yml share. Projects
+# call those, not this; the inputs here are theirs to set.
+name: Image and SBOM
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: the commit to check out; empty is the triggering commit
+        type: string
+        default: ""
+      version:
+        description: written to VERSION before the build; empty keeps the checked-out file
+        type: string
+        default: ""
+      scan-deps:
+        description: run osv-scanner on mix.lock
+        type: boolean
+        default: true
+      push-image:
+        description: push the image to this <image:tag>, where $SHORT_SHA is the first 8 characters of the commit; empty does not push
+        type: string
+        default: ""
+      sbom-version:
+        description: upload the SBOM to Dependency-Track as this project version; empty does not upload
+        type: string
+        default: ""
+      gcp-workload-identity-provider:
+        description: with gcp-service-account, push with a Google access token; the caller grants id-token write. Otherwise secrets REGISTRY_TOKEN and REGISTRY_USER
+        type: string
+        default: ""
+      gcp-service-account:
+        type: string
+        default: ""
+    outputs:
+      image:
+        description: the image reference that was pushed, empty if none
+        value: ${{ jobs.image.outputs.image }}
+
+# pipefail; the default shell without `shell:` is bash -e only
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  image:
+    name: Image and SBOM
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+      # before anything evaluates, as the derivations read it
+      - name: Set version
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: echo "$VERSION" > VERSION
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.2
+      # devenv from the locked nixpkgs, matching the project's devenv.lock
+      - name: Install devenv
+        run: nix profile add "github:cachix/devenv-nixpkgs/$(jq -r .nodes.nixpkgs.locked.rev devenv.lock)#devenv"
+      # only the compiled Hex deps are worth caching. Keyed on the derivation, so the key
+      # changes exactly when the deps would rebuild.
+      - id: deps-key
+        run: |
+          drv=$(devenv eval outputs.deps.drvPath | jq -er '."outputs.deps.drvPath"')
+          echo "key=deps-$(basename "$drv" .drv)" >> "$GITHUB_OUTPUT"
+      - id: deps
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/devenv-deps
+          key: ${{ steps.deps-key.outputs.key }}
+      # a cache key cannot be overwritten, so a bad entry would fail every run until the deps
+      # change; on failure the build compiles the deps instead
+      - name: Import cached deps
+        if: steps.deps.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: devenv --profile ci shell -- import-deps ~/devenv-deps
+      - name: Build image and SBOM
+        run: devenv --profile ci shell -- build-sbom >> "$GITHUB_STEP_SUMMARY"
+      # saved from the default branch only: every branch can restore it
+      - name: Export deps
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.deps.outputs.cache-hit != 'true'
+        run: devenv --profile ci shell -- export-deps ~/devenv-deps
+      - uses: actions/cache/save@v5
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: ~/devenv-deps
+          key: ${{ steps.deps-key.outputs.key }}
+      - name: Smoke test
+        run: devenv --profile ci shell -- smoke-test
+      - name: Scan mix.lock
+        if: inputs.scan-deps
+        run: devenv --profile ci shell -- scan-deps >> "$GITHUB_STEP_SUMMARY"
+      # also after a failure, when the SBOM and scan are most useful
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: sbom
+          path: |
+            sbom.cdx.json
+            osv.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload SBOM
+        if: inputs.sbom-version != ''
+        env:
+          DTRACK_API_KEY: ${{ secrets.DTRACK_API_KEY }}
+          DTRACK_HEADERS: ${{ secrets.DTRACK_HEADERS }}
+          SBOM_VERSION: ${{ inputs.sbom-version }}
+        run: devenv --profile ci shell -- upload-sbom "$SBOM_VERSION" >> "$GITHUB_STEP_SUMMARY"
+      # the push comes last: an image in the registry is one whose run passed every step,
+      # which release.yml relies on
+      - id: auth
+        if: inputs.push-image != '' && inputs.gcp-workload-identity-provider != ''
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ inputs.gcp-workload-identity-provider }}
+          service_account: ${{ inputs.gcp-service-account }}
+          token_format: access_token
+      - id: push
+        name: Push image
+        if: inputs.push-image != ''
+        env:
+          IMAGE: ${{ inputs.push-image }}
+          REGISTRY_TOKEN: ${{ steps.auth.outputs.access_token || secrets.REGISTRY_TOKEN }}
+          REGISTRY_USER: ${{ steps.auth.outputs.access_token && 'oauth2accesstoken' || secrets.REGISTRY_USER }}
+        run: |
+          SHORT_SHA=$(git rev-parse --short=8 HEAD)
+          export SHORT_SHA
+          # shellcheck disable=SC2016 # envsubst gets the variable name, unexpanded
+          image=$(envsubst '$SHORT_SHA' <<< "$IMAGE")
+          devenv --profile ci shell -- push-image "$image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"

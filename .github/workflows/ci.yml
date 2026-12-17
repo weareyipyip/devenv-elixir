@@ -1,0 +1,48 @@
+# Reusable CI for pull requests and the default branch of a project that uses the ci module.
+# The caller keeps the triggers and concurrency and passes its secrets with `secrets: inherit`.
+# Policy lives here:
+# - tests and the image build on every run; previews are preview.yml, a separate workflow,
+#   so a label event never produces a skipped "Tests" check that branch protection counts as passed
+# - the image from the PR head, the commit the PR shows
+# - the SBOM goes to Dependency-Track from pushes, under the branch name
+name: Elixir CI
+on:
+  workflow_call:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.2
+      # devenv from the locked nixpkgs, matching the project's devenv.lock
+      - name: Install devenv
+        run: nix profile add "github:cachix/devenv-nixpkgs/$(jq -r .nodes.nixpkgs.locked.rev devenv.lock)#devenv"
+      # saved from the default branch only: every branch can restore it, and branch caches would only be evicted
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            deps
+            _build
+          key: mix-test-${{ hashFiles('mix.lock', 'devenv.lock') }}
+          restore-keys: mix-test-
+      - run: devenv test
+      - uses: actions/cache/save@v5
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        with:
+          path: |
+            deps
+            _build
+          key: mix-test-${{ hashFiles('mix.lock', 'devenv.lock') }}
+
+  image:
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      sbom-version: ${{ github.event_name == 'push' && github.ref_name || '' }}

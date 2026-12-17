@@ -69,6 +69,10 @@ in
     root = ./fixtures/git-deps;
   };
 
+  # the ci module and outputs.deps, for the reusable workflow's self-test in fixtures.yml
+  imports = [ ./modules/ci.nix ];
+  outputs.deps = imageApp.deps;
+
   outputs.image = imageHelpers.image {
     name = "fx-prod";
     app = imageApp;
