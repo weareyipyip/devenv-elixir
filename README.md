@@ -74,10 +74,12 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      pull-requests: write # for the ready-label and the url comment
     with:
       image: europe-docker.pkg.dev/my-project/my-app/backend
       gcp-workload-identity-provider: projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>
       gcp-service-account: ci@my-project.iam.gserviceaccount.com
+      url-prefix: my-app-pr # optional: comments https://my-app-pr-<number>.preview.yipyip.nl
 ```
 
 ```yaml
@@ -111,7 +113,7 @@ jobs:
       gcp-service-account: ...
 ```
 
-With the `preview` label, `preview.yml` pushes `<image>:pr-<number>-<8 character sha>`; the output `image` is what was pushed.
+With the `preview` label, `preview.yml` pushes `<image>:pr-<number>-<8 character sha>`; the output `image` is what was pushed. It then adds the input `ready-label` (default `preview-image-ready`) to the pull request, so a deployer that watches that label starts only after the image exists; set it to `""` to add none. With `url-prefix`, it comments `https://<url-prefix>-<number>.<url-domain>` (default domain `preview.yipyip.nl`) on the pull request when it adds the label, so once per preview rather than on every push.
 
 `release.yml`:
 

@@ -2,9 +2,10 @@
 # `pull_request: types: [labeled, synchronize]`. A separate workflow from the ci workflows, so its runs
 # never replace their checks. Pushes <image>:pr-<number>-<8 character sha>, then adds the
 # ready-label to the pull request, so a deployer that watches that label, such as Argo CD,
-# starts only after the image exists.
-# The caller grants id-token write for the gcp inputs, pull-requests write for the label,
-# and passes `secrets: inherit`.
+# starts only after the image exists. With url-prefix, it also comments the preview's URL
+# on the pull request, once per time the label is added.
+# The caller grants id-token write for the gcp inputs, pull-requests write for the label
+# and the comment, and passes `secrets: inherit`.
 name: Preview
 on:
   workflow_call:
@@ -24,6 +25,13 @@ on:
         description: the label to add once the image is pushed; empty to add none
         type: string
         default: preview-image-ready
+      url-prefix:
+        description: with it, comment https://<url-prefix>-<pr number>.<url-domain> on the pull request
+        type: string
+        default: ""
+      url-domain:
+        type: string
+        default: preview.yipyip.nl
     outputs:
       image:
         description: the pushed preview image as a digest reference, empty if none
@@ -45,13 +53,24 @@ jobs:
   ready:
     name: Preview ready
     needs: image
-    if: needs.image.outputs.image != '' && inputs.ready-label != ''
+    if: needs.image.outputs.image != '' && (inputs.ready-label != '' || inputs.url-prefix != '')
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
     steps:
-      - run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label "$LABEL"
+      - run: |
+          # the comment only when the label is new, not on every push to the pull request
+          had_label=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels --jq 'any(.labels[]; .name == env.LABEL)')
+          if [ -n "$LABEL" ]; then
+            gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label "$LABEL"
+          fi
+          if [ -n "$URL_PREFIX" ] && [ "$had_label" != true ]; then
+            url="https://$URL_PREFIX-$PR.$URL_DOMAIN"
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Preview: $url (up once it's deployed, usually a few minutes after this comment)"
+          fi
         env:
           PR: ${{ github.event.pull_request.number }}
           LABEL: ${{ inputs.ready-label }}
+          URL_PREFIX: ${{ inputs.url-prefix }}
+          URL_DOMAIN: ${{ inputs.url-domain }}
           GH_TOKEN: ${{ github.token }}
