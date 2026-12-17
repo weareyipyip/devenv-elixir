@@ -47,6 +47,7 @@ jobs:
   version:
     name: Version
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -77,6 +78,7 @@ jobs:
     needs: version
     if: github.event.action == 'released'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       image: ${{ steps.resolve.outputs.image }}
     steps:
