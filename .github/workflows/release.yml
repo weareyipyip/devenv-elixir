@@ -6,9 +6,12 @@
 #   `prereleased`) builds the image with that version, uploads the SBOM to Dependency-Track
 #   under the tag name and, as the last step, pushes <image>:<commit sha>
 # - a release builds nothing: it resolves that tag to a digest and fails when there is none,
-#   so the caller deploys <image>@<digest>, the exact image a passing pre-release pushed
+#   so the caller deploys, by digest, the exact image a passing pre-release pushed
+# - with require-verified, the release resolves verified-<commit sha> instead: the tag
+#   mark-verified.yml adds once the caller's own checks, such as a staging deploy, passed
 # The caller grants id-token write for the gcp inputs and passes `secrets: inherit`;
-# its deploy job `needs` this one and runs when the output image is set.
+# its deploy job `needs` this one and runs when the output image is set: on a pre-release
+# the image it pushed, on a release the image it resolved.
 name: Release
 on:
   workflow_call:
@@ -24,13 +27,17 @@ on:
       gcp-service-account:
         type: string
         default: ""
+      require-verified:
+        description: a release only resolves an image that mark-verified.yml marked as verified for its commit
+        type: boolean
+        default: false
     outputs:
       version:
         description: the version the release builds, e.g. 1.2.3
         value: ${{ jobs.version.outputs.version }}
       image:
-        description: <image>@<digest> to deploy; empty on a pre-release
-        value: ${{ jobs.resolve.outputs.image }}
+        description: the image to deploy as a digest reference, empty if none
+        value: ${{ jobs.resolve.outputs.image || jobs.image.outputs.image }}
 
 defaults:
   run:
@@ -84,10 +91,11 @@ jobs:
           workload_identity_provider: ${{ inputs.gcp-workload-identity-provider }}
           service_account: ${{ inputs.gcp-service-account }}
           token_format: access_token
-      # fails when no pre-release of this commit passed: build.yml pushes as its last step
+      # fails when no pre-release of this commit passed: build.yml pushes as its last step;
+      # with require-verified, when the caller did not run mark-verified.yml after its checks
       - id: resolve
         env:
-          IMAGE: ${{ inputs.image }}:${{ github.sha }}
+          IMAGE: ${{ inputs.image }}:${{ inputs.require-verified && 'verified-' || '' }}${{ github.sha }}
           REGISTRY_TOKEN: ${{ steps.auth.outputs.access_token || secrets.REGISTRY_TOKEN }}
           REGISTRY_USER: ${{ steps.auth.outputs.access_token && 'oauth2accesstoken' || secrets.REGISTRY_USER }}
         run: |

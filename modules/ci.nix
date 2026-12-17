@@ -75,15 +75,27 @@ in
       scripts.smoke-test.exec = lib.mkDefault ''echo "no smoke-test, skipped"'';
 
       # usage: push-image <image:tag>, with REGISTRY_TOKEN set; REGISTRY_USER defaults to
-      # oauth2accesstoken, the user for a Google access token
+      # oauth2accesstoken, the user for a Google access token. Prints the pushed image as a
+      # digest reference.
       scripts.push-image.exec = ''
         set -euo pipefail
         image=$(build-output image)
-        skopeo copy --dest-creds "''${REGISTRY_USER:-oauth2accesstoken}:$REGISTRY_TOKEN" "docker-archive:$image" "docker://$1" >&2
-        echo "pushed $1"
+        digest=$(mktemp)
+        skopeo copy --dest-creds "''${REGISTRY_USER:-oauth2accesstoken}:$REGISTRY_TOKEN" --digestfile "$digest" "docker-archive:$image" "docker://$1" >&2
+        echo "''${1%:*}@$(cat "$digest")"
       '';
 
-      # usage: resolve-image <image:tag>, with the push-image env; prints <image>@<digest>,
+      # usage: tag-image <digest reference> <tag>, with the push-image env; prints <repository>:<tag>.
+      # With --preserve-digests skopeo fails rather than convert the manifest, so the digest stays the same.
+      scripts.tag-image.exec = ''
+        set -euo pipefail
+        creds="''${REGISTRY_USER:-oauth2accesstoken}:$REGISTRY_TOKEN"
+        target="''${1%@*}:$2"
+        skopeo copy --preserve-digests --src-creds "$creds" --dest-creds "$creds" "docker://$1" "docker://$target" >&2
+        echo "$target"
+      '';
+
+      # usage: resolve-image <image:tag>, with the push-image env; prints the image as a digest reference,
       # fails when the tag does not exist
       scripts.resolve-image.exec = ''
         set -euo pipefail
