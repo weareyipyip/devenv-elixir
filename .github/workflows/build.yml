@@ -45,6 +45,7 @@ jobs:
   image:
     name: Image and SBOM
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     outputs:
       image: ${{ steps.push.outputs.image }}
     steps:

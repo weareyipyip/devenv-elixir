@@ -30,6 +30,7 @@ jobs:
   verify:
     name: Mark as verified
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       image: ${{ steps.tag.outputs.image }}
     steps:
