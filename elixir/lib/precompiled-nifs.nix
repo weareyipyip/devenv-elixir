@@ -41,7 +41,7 @@ let
     let
       checksumFile = lib.findFirst (
         file: builtins.match "checksum.*\\.exs" file != null
-      ) (throw "devenv-elixir: ${dependency.app} has no checksum file") (
+      ) (throw "devenv-kit/elixir: ${dependency.app} has no checksum file") (
         lib.attrNames (builtins.readDir dependency.source)
       );
       #   "vix-nif-2.16-aarch64-apple-darwin-0.41.0.tar.gz" => "sha256:<hex>",

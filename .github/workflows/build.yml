@@ -1,4 +1,4 @@
-# Internal: the image and SBOM job that ci.yml, preview.yml and release.yml share. Projects
+# Internal: the image and SBOM job that the ci workflows, preview.yml and release.yml share. Projects
 # call those, not this; the inputs here are theirs to set.
 name: Image and SBOM
 on:
@@ -13,7 +13,7 @@ on:
         type: string
         default: ""
       scan-deps:
-        description: run osv-scanner on mix.lock
+        description: run osv-scanner on the lockfiles in kit.ci.lockfiles
         type: boolean
         default: true
       push-image:
@@ -33,7 +33,7 @@ on:
         default: ""
     outputs:
       image:
-        description: the image reference that was pushed, empty if none
+        description: the pushed image as a digest reference, empty if none
         value: ${{ jobs.image.outputs.image }}
 
 # pipefail; the default shell without `shell:` is bash -e only
@@ -61,7 +61,7 @@ jobs:
       # devenv from the locked nixpkgs, matching the project's devenv.lock
       - name: Install devenv
         run: nix profile add "github:cachix/devenv-nixpkgs/$(jq -r .nodes.nixpkgs.locked.rev devenv.lock)#devenv"
-      # only the compiled Hex deps are worth caching. Keyed on the derivation, so the key
+      # only the compiled deps are worth caching. Keyed on the derivation, so the key
       # changes exactly when the deps would rebuild.
       - id: deps-key
         run: |
@@ -91,7 +91,7 @@ jobs:
           key: ${{ steps.deps-key.outputs.key }}
       - name: Smoke test
         run: devenv --profile ci shell -- smoke-test
-      - name: Scan mix.lock
+      - name: Scan lockfiles
         if: inputs.scan-deps
         run: devenv --profile ci shell -- scan-deps >> "$GITHUB_STEP_SUMMARY"
       # also after a failure, when the SBOM and scan are most useful
@@ -132,5 +132,5 @@ jobs:
           export SHORT_SHA
           # shellcheck disable=SC2016 # envsubst gets the variable name, unexpanded
           image=$(envsubst '$SHORT_SHA' <<< "$IMAGE")
-          devenv --profile ci shell -- push-image "$image"
-          echo "image=$image" >> "$GITHUB_OUTPUT"
+          pushed=$(devenv --profile ci shell -- push-image "$image")
+          echo "image=$pushed" | tee -a "$GITHUB_OUTPUT"
